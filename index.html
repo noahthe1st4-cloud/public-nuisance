@@ -6,7 +6,7 @@
 <button id="play">HIT THE STREETS &nbsp; ▶</button>
 <section id="rooms"><button id="host">HOST ROOM</button><input id="code" maxlength="6" aria-label="Room code" autocomplete="off" placeholder="CODE"><button id="enter">JOIN</button></section>
 <section id="session" hidden><button id="copy">COPY CODE</button> <button id="leave">LEAVE ROOM</button></section>
-<div id="notice" role="status">Share codes only with friends. Direct connections may reveal your IP address.</div><p id="help">WASD Move &nbsp; · &nbsp; Shift Sprint &nbsp; · &nbsp; V Punch &nbsp; · &nbsp; R Reload<br>Left click Shoot &nbsp; · &nbsp; Right click Aim &nbsp; · &nbsp; F Fullscreen &nbsp; · &nbsp; Esc Menu<br><span id="join"></span></p></article></div>
+<div id="notice" role="status">Share codes only with friends. Direct connections may reveal your IP address.</div><p id="help">WASD Move &nbsp; · &nbsp; Shift Sprint &nbsp; · &nbsp; V Punch &nbsp; · &nbsp; R Reload<br>Left click Shoot &nbsp; · &nbsp; Right click Aim &nbsp; · &nbsp; F Fullscreen &nbsp; · &nbsp; Esc Menu<br>Arrow keys or right-drag to look without mouse capture<br><span id="join"></span></p></article></div>
 <script>
 const $=x=>document.getElementById(x)
 const city=(()=>{let locals=Array.from({length:14},(_,i)=>({uid:i+200,kind:3,x:1.2+13*(i%4),y:2+i*3.2,a:Math.PI/2,walk:true})),players={},bots=[],serial=0,heat=0,stage=0,kills=0,score=0,msg='The mayor has declared lunch illegal.',until=120,t=0
@@ -233,7 +233,7 @@ $('leave').textContent=waiting?'CANCEL':role==='host'?'CLOSE ROOM':'LEAVE ROOM'
 function leave(msg){
 seq++;waiting=false;role='solo';room='';let prev=peer;peer=link=null;guests.clear();prev?.destroy()
 id=originalId;city.resetGuests(id);last=0;S=p=null
-if(document.pointerLockElement)document.exitPointerLock()
+pauseGame()
 showRoom();notice(msg||'Room closed. You can play solo or start another room.')}
 function send(c,o){if(c?.open&&!(c.dataChannel?.bufferedAmount>65536))c.send(JSON.stringify(o))}
 function accept(c,token){
@@ -292,11 +292,26 @@ $('code').onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')start(false)}
 $('leave').onclick=()=>leave()
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(room);notice('Copied '+room+'. Share only with friends.')}catch{notice('Your room code is '+room)}}
 showRoom()
-$('play').onclick=()=>{ac??=new AudioContext();ac.resume();canvas.requestPointerLock()}
-document.onpointerlockchange=()=>{active=document.pointerLockElement===canvas;keys={};aim=fire=tap=false;$('menu').style.display=active?'none':'flex';$('play').textContent='BACK TO THE STREET  ▶'}
-onkeydown=e=>{if(!active)return;keys[e.code]=1;if(e.code==='KeyF'&&!document.fullscreenElement)document.documentElement.requestFullscreen()}
+let locked=false
+function playing(on){
+active=on;keys={};aim=fire=tap=false
+$('menu').style.display=on?'none':'flex'
+$('play').textContent='BACK TO THE STREET  ▶'
+}
+function pauseGame(){playing(false);if(document.pointerLockElement)document.exitPointerLock()}
+$('play').onclick=()=>{
+playing(true)
+try{canvas.requestPointerLock()?.catch(()=>{})}catch{}
+try{ac??=new AudioContext();ac.resume().catch(()=>{})}catch{}
+}
+document.onpointerlockchange=()=>{
+let was=locked;locked=document.pointerLockElement===canvas
+if(was&&!locked)playing(false)
+}
+window.addEventListener('blur',()=>{if(active)pauseGame()})
+onkeydown=e=>{if(!active)return;if(e.code==="Escape")return pauseGame();keys[e.code]=1;if(e.code==='KeyF'&&!document.fullscreenElement)document.documentElement.requestFullscreen()}
 onkeyup=e=>keys[e.code]=0
-onmousemove=e=>{if(active){a+=e.movementX*(aim?.00125:.00235);pitch=Math.min(1.1,Math.max(-1.1,pitch-e.movementY*(aim?.00125:.00235)))}}
+onmousemove=e=>{if(active&&(locked||e.buttons)){a+=e.movementX*(aim?.00125:.00235);pitch=Math.min(1.1,Math.max(-1.1,pitch-e.movementY*(aim?.00125:.00235)))}}
 onmousedown=e=>{if(active){if(!e.button)fire=tap=true;if(e.button===2)aim=true}}
 onmouseup=e=>{if(!e.button)fire=false;if(e.button===2)aim=false}
 oncontextmenu=e=>e.preventDefault()
@@ -341,6 +356,10 @@ if(canvas.width!==Math.round(w*r)||canvas.height!==Math.round(h*r)){canvas.width
 ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,w,h)
 if(err)text(err,w/2,35,19,gold,'center')
 if(!p){requestAnimationFrame(render);return}
+if(active&&!locked){
+a+=((keys.ArrowRight||0)-(keys.ArrowLeft||0))*dt*.0025
+pitch=Math.max(-1.1,Math.min(1.1,pitch+((keys.ArrowUp||0)-(keys.ArrowDown||0))*dt*.0016))
+}
 let blend=1-Math.exp(-dt/27)
 px+=(p.x-px)*blend;py+=(p.y-py)*blend
 if(Math.hypot(px-p.x,py-p.y)>2){px=p.x;py=p.y}
@@ -359,6 +378,7 @@ if(active){
 gl.clear(gl.DEPTH_BUFFER_BIT);gl.uniform3f(eye,0,0,0);gl.uniform4f(rot,1,0,1,0);gl.uniform2f(lens,1.28*h/w,1.28)
 weapon(now);draw(moving,upload(moving,gl.DYNAMIC_DRAW))
 let scale=Math.min(w/1024,h/600);ctx.scale(scale,scale);w/=scale;h/=scale
+if(!locked){rect(w/2-228,h-49,456,33,dark);text('Drag right mouse or use arrows to look   /   Esc menu',w/2,h-27,15,cream,'center')}
 if(S.t-p.hurt<7){ctx.strokeStyle='#b1211880';ctx.lineWidth=50;ctx.strokeRect(0,0,w,h)}
 rect(22,22,475,71,dark);rect(22,22,5,71,gold)
 text('MONDAY    /    JOB 0'+(S.stage+1)+'     •     $'+S.score+'     •     '+(role==='solo'?'SOLO':room+' / '+Object.keys(S.players).length+' ONLINE'),42,47,14,gold)
